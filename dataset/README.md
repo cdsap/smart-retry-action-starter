@@ -1,0 +1,3 @@
+# Dataset protocol
+Only manually reviewed, redaction-reviewed causal excerpts may be prepared. Keep raw logs outside the repository. Record repository, run_id, attempt, job_id, created_at, failure_family, label, excerpt, reviewed, redaction_reviewed and synthetic. Retryable means transient causal evidence, not merely a later successful run. Mixed or unknown cases abstain. Never infer labels from HTTP status alone.
+Run python training/prepare_dataset.py reviewed.jsonl prepared.jsonl. This initial tool deduplicates exact normalized token fingerprints and excludes conflicting labels. Near-duplicate clustering, grouped chronological splits, synthetic exclusion from holdout and real data collection remain required before training.
