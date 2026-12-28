@@ -1,3 +1,3 @@
 # Smart Retry Action
 
-Lightweight CI failure classification with TF-IDF and logistic regression. Offline Python training, dependency-free TypeScript ML inference. See [specification](docs/SPEC.md) and [backlog](docs/BACKLOG.md). Experimental; automatic retries disabled until validation.
+Lightweight CI failure classification with TF-IDF and logistic regression. Offline Python training, dependency-free TypeScript ML inference. See [specification](docs/SPEC.md), [backlog](docs/BACKLOG.md), [CLI](docs/CLI.md), [shadow deployment](docs/SHADOW_DEPLOYMENT.md), and [release decision](docs/RELEASE_DECISION.md). Experimental; automatic retries disabled until validation.
