@@ -36,11 +36,88 @@ test('CLI classifies retryable 429 log with --explain', () => {
     );
     const res = runCli(['classify', logPath, '--model', MODEL_PATH, '--explain']);
     assert.equal(res.status, 0);
+    const model = JSON.parse(fs.readFileSync(MODEL_PATH, 'utf8'));
     const parsed = JSON.parse(res.stdout);
     assert.equal(parsed.decision, 'candidate');
     assert.equal(parsed.modelVersion, 'v0.1.0');
     assert.ok(Array.isArray(parsed.contributions) && parsed.contributions.length > 0);
     assert.equal(parsed.contributions[0].rank, 1);
+    assert.equal(typeof parsed.contributions[0].feature, 'string');
+    assert.equal(typeof parsed.contributions[0].contribution, 'number');
+    for (const item of parsed.contributions) {
+      assert.ok(Object.hasOwn(model.vocabulary, item.feature));
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI never leaks secrets in stdout/stderr (with or without --explain) and emits signed vocabulary contributions', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smart-retry-cli-secrets-'));
+  const secrets = [
+    'ghp_secret123456',
+    'supersecret',
+    'user:pass',
+    'topsecretvalue',
+    'github_pat_11ABCDEF_secret999',
+  ];
+  try {
+    const model = JSON.parse(fs.readFileSync(MODEL_PATH, 'utf8'));
+    const retryableLog = path.join(dir, 'retryable-secrets.log');
+    fs.writeFileSync(
+      retryableLog,
+      'Authorization: Bearer ghp_secret123456\n' +
+        'token=supersecret\n' +
+        'password=topsecretvalue\n' +
+        'github_pat_11ABCDEF_secret999\n' +
+        "Could not GET 'https://user:pass@example.com/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.pom'.\n" +
+        'Received status code 429 from server: Too Many Requests\n'
+    );
+
+    for (const explainArgs of [[], ['--explain']]) {
+      const res = runCli(['classify', retryableLog, '--model', MODEL_PATH, ...explainArgs]);
+      assert.equal(res.status, 0);
+      for (const secret of secrets) {
+        assert.ok(!res.stdout.includes(secret), `stdout leaked secret: ${secret}`);
+        assert.ok(!res.stderr.includes(secret), `stderr leaked secret: ${secret}`);
+      }
+      const parsed = JSON.parse(res.stdout);
+      assert.equal(parsed.decision, 'candidate');
+      if (explainArgs.length > 0) {
+        assert.ok(Array.isArray(parsed.contributions) && parsed.contributions.length > 0);
+        parsed.contributions.forEach((entry, idx) => {
+          assert.equal(entry.rank, idx + 1);
+          assert.ok(Object.hasOwn(model.vocabulary, entry.feature));
+          assert.ok(Number.isFinite(entry.contribution));
+        });
+        assert.ok(parsed.contributions.some((entry) => entry.contribution > 0));
+      } else {
+        assert.equal(parsed.contributions, undefined);
+      }
+    }
+
+    const permanentLog = path.join(dir, 'permanent-secrets.log');
+    fs.writeFileSync(
+      permanentLog,
+      'token=supersecret ghp_secret123456 https://user:pass@example.com/repo\n' +
+        "Execution failed for task ':compiler-tests:test'.\n" +
+        'There were failing tests.\n' +
+        'AssertionError: expected true\n'
+    );
+    const permRes = runCli(['classify', permanentLog, '--model', MODEL_PATH, '--explain']);
+    assert.equal(permRes.status, 0);
+    for (const secret of secrets) {
+      assert.ok(!permRes.stdout.includes(secret), `stdout leaked secret: ${secret}`);
+      assert.ok(!permRes.stderr.includes(secret), `stderr leaked secret: ${secret}`);
+    }
+    const permJson = JSON.parse(permRes.stdout);
+    assert.equal(permJson.decision, 'below_threshold');
+    assert.ok(Array.isArray(permJson.contributions) && permJson.contributions.length > 0);
+    for (const entry of permJson.contributions) {
+      assert.ok(Object.hasOwn(model.vocabulary, entry.feature));
+      assert.ok(Number.isFinite(entry.contribution));
+    }
+    assert.ok(permJson.contributions.some((entry) => entry.contribution < 0));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

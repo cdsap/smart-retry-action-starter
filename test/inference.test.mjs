@@ -17,6 +17,26 @@ test('low coverage input abstains', () => {
   assert.equal(classify(model, 'timeout ' + 'noise '.repeat(20)), null);
 });
 test('unknown input abstains',()=>assert.equal(classify(model,'unknown'),null));
+test('signed contributions are sorted by magnitude and restricted to model vocabulary', () => {
+  const multiModel = {
+    ...model,
+    vocabulary: { retry429: 0, compile_error: 1 },
+    idf: [1.5, 1.2],
+    weights: [3.0, -1.5],
+    intercept: 0,
+  };
+  const res = classify(multiModel, 'retry429 compile_error ghp_secret123456');
+  assert.ok(res !== null);
+  assert.equal(res.contributions.length, 2);
+  assert.equal(res.contributions[0].feature, 'retry429');
+  assert.ok(res.contributions[0].contribution > 0);
+  assert.equal(res.contributions[1].feature, 'compile_error');
+  assert.ok(res.contributions[1].contribution < 0);
+  assert.ok(Math.abs(res.contributions[0].contribution) >= Math.abs(res.contributions[1].contribution));
+  for (const c of res.contributions) {
+    assert.ok(Object.hasOwn(multiModel.vocabulary, c.feature));
+  }
+});
 test('invalid model rejected',()=> {
   assert.throws(()=>classify({...model,idf:[0]},'timeout'));
   assert.throws(()=>classify({...model,schema_version:2},'timeout'));

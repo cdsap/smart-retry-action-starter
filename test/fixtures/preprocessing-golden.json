@@ -1,0 +1,76 @@
+{
+  "preprocessing_version": 1,
+  "cases": [
+    {
+      "name": "nested_gradle_429",
+      "input": "2026-12-28T10:15:01.1234567Z FAILURE: Build failed with an exception.\n2026-12-28T10:15:01.2345678Z * What went wrong:\n2026-12-28T10:15:01.3456789Z Could not resolve all files for configuration ':app:compileClasspath'.\n2026-12-28T10:15:01.4567890Z > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.0.20.\n2026-12-28T10:15:01.5678901Z   > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.20/kotlin-stdlib-2.0.20.pom'.\n2026-12-28T10:15:01.6789012Z     > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.20/kotlin-stdlib-2.0.20.pom'. Received status code 429 from server: Too Many Requests",
+      "expected_normalized": "FAILURE: Build failed with an exception.\n* What went wrong:\nCould not resolve all files for configuration ':app:compileClasspath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.0.20.\n> Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.20/kotlin-stdlib-2.0.20.pom'.\n> Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.20/kotlin-stdlib-2.0.20.pom'. Received status code 429 from server: Too Many Requests",
+      "expected_tokens": [
+        "failure", "build", "failed", "with", "an", "exception",
+        "what", "went", "wrong",
+        "could", "not", "resolve", "all", "files", "for", "configuration", "app", "compileclasspath",
+        "could", "not", "resolve", "org", "jetbrains", "kotlin", "kotlin", "stdlib", "2", "0", "20",
+        "could", "not", "get", "resource", "https", "repo", "maven", "apache", "org", "maven2", "org", "jetbrains", "kotlin", "kotlin", "stdlib", "2", "0", "20", "kotlin", "stdlib", "2", "0", "20", "pom",
+        "could", "not", "get", "https", "repo", "maven", "apache", "org", "maven2", "org", "jetbrains", "kotlin", "kotlin", "stdlib", "2", "0", "20", "kotlin", "stdlib", "2", "0", "20", "pom", "received", "status", "code", "429", "from", "server", "too", "many", "requests"
+      ]
+    },
+    {
+      "name": "mixed_failures",
+      "input": "2026-12-28T11:00:00Z > Task :core:compileKotlin FAILED\n2026-12-28T11:00:01Z e: file:///workspace/Main.kt:12:5 Unresolved reference: foo\n2026-12-28T11:00:02Z Received status code 429 from server: Too Many Requests",
+      "expected_normalized": "> Task :core:compileKotlin FAILED\ne: file:///workspace/Main.kt:12:5 Unresolved reference: foo\nReceived status code 429 from server: Too Many Requests",
+      "expected_tokens": [
+        "task", "core", "compilekotlin", "failed",
+        "e", "file", "workspace", "main", "kt", "12", "5", "unresolved", "reference", "foo",
+        "received", "status", "code", "429", "from", "server", "too", "many", "requests"
+      ]
+    },
+    {
+      "name": "ansi_escape_codes",
+      "input": "\u001b[31;1m2026-12-28T12:00:00Z ERROR:\u001b[0m \u001b[33mHTTP 429 Too Many Requests\u001b[0m",
+      "expected_normalized": "ERROR: HTTP 429 Too Many Requests",
+      "expected_tokens": ["error", "http", "429", "too", "many", "requests"]
+    },
+    {
+      "name": "secrets_tokens",
+      "input": "Using ghp_AbCdEf1234567890 and github_pat_11ABC_def234 and ghs_9999xyz",
+      "expected_normalized": "Using redacted and redacted and redacted",
+      "expected_tokens": ["using", "redacted", "and", "redacted", "and", "redacted"]
+    },
+    {
+      "name": "secrets_url_credentials",
+      "input": "Downloading https://ci_user:s3cr3tPass@maven.pkg.github.com/org/repo and http://admin:pw123@internal.example.com/art",
+      "expected_normalized": "Downloading https://redacted@maven.pkg.github.com/org/repo and https://redacted@internal.example.com/art",
+      "expected_tokens": [
+        "downloading", "https", "redacted", "maven", "pkg", "github", "com", "org", "repo",
+        "and", "https", "redacted", "internal", "example", "com", "art"
+      ]
+    },
+    {
+      "name": "secrets_headers_and_assignments",
+      "input": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9\ntoken=my_secret_token_value\npassword: super-secret-password\nsecret=top_secret_42\nHTTP 429 from repo.maven.apache.org",
+      "expected_normalized": "redacted\nredacted\nredacted\nredacted\nHTTP 429 from repo.maven.apache.org",
+      "expected_tokens": [
+        "redacted", "redacted", "redacted", "redacted",
+        "http", "429", "from", "repo", "maven", "apache", "org"
+      ]
+    },
+    {
+      "name": "oversized_truncation",
+      "input_repeat": { "text": "a", "count": 65537 },
+      "expected_normalized": null,
+      "expected_tokens": null
+    },
+    {
+      "name": "non_ascii_truncation",
+      "input": "HTTP 429 Too Many Requests \u2014 failed \u2713",
+      "expected_normalized": null,
+      "expected_tokens": null
+    },
+    {
+      "name": "punctuation_only",
+      "input": "!!! --- ...",
+      "expected_normalized": "!!! --- ...",
+      "expected_tokens": []
+    }
+  ]
+}
