@@ -1,0 +1,2 @@
+# Development
+Node 22 and Python 3.12. Run `npm install --ignore-scripts`, `npm run lint`, `npm test`. Create a Python virtual environment, install `training/requirements.txt`, then run `python -m unittest discover -s training`. The smoke test is synthetic and is not model validation. No action entrypoint or retry calls are implemented yet. Generate and commit npm lockfile before merging S01; switch CI to npm ci. Never commit raw logs.
