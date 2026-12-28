@@ -1,0 +1,17 @@
+# Technical specification v0.1
+Classify failed CI jobs as retryable, non-retryable or abstain. Initial scope: correlated public dependency repository HTTP 429 failures, including ProjectGenerator run 52353871451 job 161929422281. No LLM, external inference or online training.
+## Architecture
+Trusted workflow_run controller -> attempt-specific failed job logs -> bounded causal extraction and redaction -> TF-IDF -> logistic regression -> deterministic policy -> summary or rerun failed jobs.
+Python/scikit-learn offline training; TypeScript sparse inference without ML dependencies. Shared CLI.
+## Inputs
+token, run-id, expected-attempt required; max-retries default 3 integer 0–5; confidence-threshold default .90 provisional; initial-delay-seconds 60; backoff-multiplier 2; max-delay-seconds 300; dry-run true. Outputs decision, reason, retry-count, model-version, retry-requested.
+## Dataset
+Collect allowlisted historical failures with pagination and rate-limit handling. Record provenance, failure family, normalized excerpt, reviewed label and optional later outcome. Raw logs private and ephemeral; redact secrets before persistence. Mixed/unknown abstain. Target 200–500 distinct reviewed samples if available. Synthetic samples excluded from real holdout. Deduplicate and group by run/template; hold out later runs and repositories. No outcome leakage.
+## Model
+Shared ASCII lowercase tokenizer [a-z0-9_]+; preserve status and host association, strip timestamps/ANSI and volatile identifiers. Bound bytes/tokens; missing or truncated causal evidence abstains. Unigrams/bigrams, 2000 features, min_df=2, sublinear TF, smooth IDF, L2 normalization. Logistic regression C=1, max_iter=1000; compare class weighting. Export versioned vocabulary, IDF, weights, intercept, positive class, preprocessing version, metadata and threshold. Validate finite values and dimensions. Sparse dot product and stable sigmoid; low coverage abstains. Explain signed feature contributions. Python/TS parity <=1e-8.
+## Evaluation
+Compare strict host/status regex baseline on identical held-out real data. Report precision, recall, abstention, confusion matrix, PR curve, per-family metrics and confidence intervals. Target >=98% observed precision, zero known permanent false positives, >=100 independently reviewed predicted positives before considering auto mode. Targets not measured. Tune threshold on validation only. Artifact <250 KB and p95 inference <10 ms targets. If insufficient evidence retain dry-run.
+## Retry safety
+Only same-repo completed failure runs on allowlisted workflows; expected attempt must match current run_attempt. All failed jobs must qualify; permanent/mixed/unknown/cancelled failures block. Require correlated dependency HTTP 429 gate plus score. Counter run_attempt-1 includes manual reruns; 3 retries means 4 attempts. Bounded exponential backoff. Serialize per run and re-fetch immediately before POST rerun-failed-jobs. Reconcile ambiguous POST, never blindly repeat. Document manual rerun race. Never execute logs or checkout untrusted triggering code in privileged controller. Minimal permissions actions:write and contents:read if needed. Pin action SHA. Exclude controller itself. Verify workflow_run delivery after rerun. Dry-run never mutates runs; API errors fail closed.
+## Delivery
+Pinned dependencies, bundled dist, unit/parity/integration tests, reproducible training, CLI smart-retry classify <log> --explain. Model updates reviewed via PR. Live retries require explicit approval after shadow validation. License owner decision.
