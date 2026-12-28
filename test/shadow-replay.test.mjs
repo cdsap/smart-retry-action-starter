@@ -236,3 +236,37 @@ test('blocks controller self-trigger and non-allowlisted repositories', () => {
   assert.equal(otherRepo.eligible, false);
   assert.equal(otherRepo.reason, 'unauthorized workflow');
 });
+
+test('marks permanent failure excerpt as below_threshold and respects custom config overrides', () => {
+  const result = evaluateShadowRun(
+    model,
+    {
+      repository: 'custom/Repo',
+      workflowName: 'CI',
+      runId: 1005,
+      attempt: 1,
+      expectedAttempt: 1,
+      status: 'completed',
+      conclusion: 'failure',
+      eventDelivered: true,
+      jobs: [
+        {
+          jobId: 2005,
+          excerpt: 'compile error',
+          correlated429: false,
+          permanentOrUnknown: true,
+          reviewedLabel: 'non_retryable',
+        },
+      ],
+    },
+    {
+      allowedRepositories: ['custom/Repo'],
+      allowedWorkflows: ['CI'],
+      maxRetries: 2,
+      threshold: 0.85,
+    }
+  );
+  assert.equal(result.eligible, false);
+  assert.equal(result.jobs[0].decision, 'below_threshold');
+  assert.equal(result.falsePositive, false);
+});
