@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "required": [
+    "repository",
+    "run_id",
+    "attempt",
+    "job_id",
+    "label",
+    "excerpt",
+    "preprocessing_version"
+  ],
+  "properties": {
+    "repository": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": "integer"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "job_id": {
+      "type": "integer"
+    },
+    "label": {
+      "enum": [
+        "retryable",
+        "non_retryable",
+        "abstain",
+        null
+      ]
+    },
+    "excerpt": {
+      "type": "string",
+      "maxLength": 65536
+    },
+    "preprocessing_version": {
+      "const": 1
+    },
+    "failure_family": {
+      "type": "string"
+    }
+  }
+}
