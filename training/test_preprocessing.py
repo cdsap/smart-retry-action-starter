@@ -1,5 +1,9 @@
+import json
+from pathlib import Path
 import unittest
-from preprocessing import normalize, tokenize
+from preprocessing import PREPROCESSING_VERSION, normalize, tokenize
+
+GOLDEN_PATH = Path(__file__).resolve().parent.parent / "test" / "fixtures" / "preprocessing-golden.json"
 
 class PreprocessingTest(unittest.TestCase):
     def test_status(self):
@@ -12,3 +16,18 @@ class PreprocessingTest(unittest.TestCase):
         self.assertIsNone(normalize("a" * 65537))
         self.assertIsNone(normalize("non-ascii ✓"))
         self.assertEqual(tokenize("!!!"), [])
+    def test_golden_fixtures(self):
+        fixture = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(fixture["preprocessing_version"], PREPROCESSING_VERSION)
+        for case in fixture["cases"]:
+            with self.subTest(case=case["name"]):
+                if "input_repeat" in case:
+                    raw = case["input_repeat"]["text"] * case["input_repeat"]["count"]
+                else:
+                    raw = case["input"]
+                normalized = normalize(raw)
+                self.assertEqual(normalized, case["expected_normalized"])
+                if normalized is None:
+                    self.assertIsNone(case["expected_tokens"])
+                else:
+                    self.assertEqual(tokenize(normalized), case["expected_tokens"])

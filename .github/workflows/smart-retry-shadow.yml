@@ -1,0 +1,60 @@
+name: Smart Retry Shadow
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+
+# Minimal permissions for dry-run shadow mode.
+# Live retries are disabled; `actions: write` must only be granted after
+# shadow validation gates pass and explicit owner approval is recorded.
+permissions:
+  actions: read
+  contents: read
+
+# Serialize controller execution per triggering workflow run to avoid
+# concurrent evaluations or duplicate rerun attempts (manual rerun race is
+# additionally guarded by pre-flight run_attempt re-fetch in src/github-api.ts).
+concurrency:
+  group: smart-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  shadow-classify:
+    # Exclude this controller workflow itself, only evaluate completed failures
+    # from the same repository (never fork/untrusted PR workflows).
+    if: >-
+      github.event.workflow_run.name != 'Smart Retry Shadow' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # Check out ONLY the trusted default branch of this repository.
+      # NEVER check out github.event.workflow_run.head_sha or execute untrusted PR code/logs.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies and build
+        run: npm install --ignore-scripts && npm run build
+
+      - name: Prepare bounded shadow failure excerpt
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/smart-retry"
+          printf 'workflow=%s run_id=%s attempt=%s\n' "$WORKFLOW_NAME" "$RUN_ID" "$RUN_ATTEMPT" > "${RUNNER_TEMP}/smart-retry/excerpt.log"
+
+      - name: Run Smart Retry Shadow (dry-run enforced)
+        id: shadow
+        uses: ./
+        with:
+          log-path: ${{ runner.temp }}/smart-retry/excerpt.log
+          model-path: models/model-v0.1.0.json
+          dry-run: 'true'

@@ -1,9 +1,22 @@
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from train import fit, load, main, metrics, check_split, select_model
+from train import (
+    baseline_predict,
+    check_split,
+    evaluate_baseline,
+    fit,
+    load,
+    main,
+    metrics,
+    per_family_metrics,
+    select_model,
+    wilson_ci,
+)
 
 class TrainTest(unittest.TestCase):
     def _row(self, run_id, excerpt, label="retryable", **kwargs):
@@ -76,21 +89,95 @@ class TrainTest(unittest.TestCase):
             for name, rows in (("tr", tr), ("va", va), ("te", te)):
                 (p / f"{name}.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
             with patch("sys.argv", ["train.py", str(p / "tr.jsonl"), str(p / "va.jsonl"), str(p / "te.jsonl")]):
-                main()
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    main()
+            abstain_report = json.loads(buf.getvalue())
+            self.assertEqual(abstain_report["decision"], "abstain")
+            self.assertIn("baseline", abstain_report)
+            self.assertIn("comparison", abstain_report)
 
             # Export case (>= 10 validation positives)
-            tr2 = [self._row(100 + i, f"maven http 429 too many requests train {i}") for i in range(12)] + [
+            tr2 = [self._row(100 + i, f"https://repo.maven.apache.org/maven2 http 429 too many requests train {i}") for i in range(12)] + [
                 self._row(200 + i, f"kotlin compile error unresolved reference train {i}", "non_retryable") for i in range(60)]
-            va2 = [self._row(300 + i, f"maven http 429 too many requests val {i}") for i in range(10)] + [
+            va2 = [self._row(300 + i, f"https://repo.maven.apache.org/maven2 http 429 too many requests val {i}") for i in range(10)] + [
                 self._row(400 + i, f"kotlin compile error unresolved reference val {i}", "non_retryable") for i in range(20)]
-            te2 = [self._row(500 + i, f"maven http 429 too many requests test {i}") for i in range(10)] + [
+            te2 = [self._row(500 + i, f"https://repo.maven.apache.org/maven2 http 429 too many requests test {i}") for i in range(10)] + [
                 self._row(600 + i, f"kotlin compile error unresolved reference test {i}", "non_retryable") for i in range(20)]
             for name, rows in (("tr2", tr2), ("va2", va2), ("te2", te2)):
                 (p / f"{name}.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
             export_path = p / "exported" / "model.json"
             with patch("sys.argv", ["train.py", str(p / "tr2.jsonl"), str(p / "va2.jsonl"), str(p / "te2.jsonl"), "--export-out", str(export_path), "--model-version", "v-test"]):
-                main()
+                buf2 = io.StringIO()
+                with contextlib.redirect_stdout(buf2):
+                    main()
             self.assertTrue(export_path.exists())
+            report = json.loads(buf2.getvalue())
+            self.assertIn("baseline", report)
+            self.assertIn("per_family", report)
+            self.assertIn("precision_ci_95", report)
+            self.assertFalse(report["auto_retry_approved"])
+            self.assertEqual(report["baseline"]["precision"], 1.0)
+            self.assertEqual(report["baseline"]["recall"], 1.0)
+            self.assertIn("dependency_http_429", report["per_family"])
+            self.assertIn("compilation_error", report["per_family"])
+            self.assertGreater(report["precision_ci_95"]["low"], 0.7)
+            self.assertAlmostEqual(report["precision_ci_95"]["high"], 1.0, places=12)
+            exported = json.loads(export_path.read_text(encoding="utf-8"))
+            self.assertEqual(exported["schema_version"], 1)
+            self.assertEqual(exported["metadata"]["class_weight"], "balanced")
+            self.assertGreater(exported["metadata"]["feature_count"], 0)
+
+    def test_baseline_predict_and_evaluate(self):
+        self.assertTrue(baseline_predict("Could not GET 'https://repo.maven.apache.org/maven2/a'. Received status code 429 from server: Too Many Requests"))
+        self.assertTrue(baseline_predict("Failed downloading from plugins.gradle.org: HTTP/1.1 429 Too Many Requests"))
+        self.assertTrue(baseline_predict("dl.google.com returned HTTP 429"))
+        self.assertTrue(baseline_predict("repo1.maven.org response code: 429"))
+        self.assertTrue(baseline_predict("services.gradle.org 429 Too Many Requests"))
+
+        # Strict host and status checks
+        self.assertFalse(baseline_predict("HTTP 429 from internal.example.com"))
+        self.assertFalse(baseline_predict("HTTP 429 from evil-repo.maven.apache.org"))
+        self.assertFalse(baseline_predict("HTTP 429 from repo.maven.apache.org.evil.com"))
+        self.assertFalse(baseline_predict("Could not GET https://repo.maven.apache.org/maven2/a HTTP 404"))
+        self.assertFalse(baseline_predict("repo.maven.apache.org failed at line 429"))
+        self.assertFalse(baseline_predict("   "))
+
+        rows = [
+            self._row(1, "https://repo.maven.apache.org/maven2/a status code 429", "retryable"),
+            self._row(2, "https://plugins.gradle.org/m2 HTTP 404", "non_retryable"),
+            self._row(3, "HTTP 429 from private.corp.local", "non_retryable"),
+        ]
+        res = evaluate_baseline(rows)
+        self.assertEqual(res["precision"], 1.0)
+        self.assertEqual(res["recall"], 1.0)
+        self.assertEqual(res["predicted_positive"], 1)
+
+    def test_per_family_metrics_and_wilson_ci(self):
+        rows = [
+            self._row(1, "a", "retryable", failure_family="dependency_http_429"),
+            self._row(2, "b", "retryable", failure_family="dependency_http_429"),
+            self._row(3, "c", "non_retryable", failure_family="compilation_error"),
+        ]
+        pf = per_family_metrics(rows, [True, False, False])
+        self.assertEqual(list(pf.keys()), ["compilation_error", "dependency_http_429"])
+        self.assertEqual(pf["dependency_http_429"]["count"], 2)
+        self.assertEqual(pf["dependency_http_429"]["recall"], 0.5)
+        self.assertEqual(pf["compilation_error"]["count"], 1)
+        with self.assertRaises(ValueError):
+            per_family_metrics(rows, [True])
+
+        self.assertEqual(wilson_ci(0, 0), {"low": 0.0, "high": 0.0})
+        ci_full = wilson_ci(10, 10)
+        self.assertAlmostEqual(ci_full["low"], 0.72246, places=4)
+        self.assertAlmostEqual(ci_full["high"], 1.0, places=12)
+        ci_zero = wilson_ci(0, 10)
+        self.assertEqual(ci_zero["low"], 0.0)
+        self.assertAlmostEqual(ci_zero["high"], 0.27754, places=4)
+        with self.assertRaises(ValueError):
+            wilson_ci(-1, 10)
+        with self.assertRaises(ValueError):
+            wilson_ci(11, 10)
 
     def test_metrics(self):
         self.assertEqual(metrics([0,1],[0,1])["precision"],1)

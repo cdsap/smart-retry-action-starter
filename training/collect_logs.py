@@ -1,13 +1,29 @@
 """Collect metadata only by default; raw logs require a private local directory."""
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
+from preprocessing import normalize
 
-def api(path):
-    return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+RATE_LIMIT_RE = re.compile(r"\b429\b|rate limit|secondary rate limit|abuse detection|retry-after", re.I)
+
+def api(path, *, max_retries=3, base_delay=1.0, max_delay=30.0, sleep=time.sleep):
+    for attempt in range(max_retries + 1):
+        try:
+            return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+        except subprocess.CalledProcessError as exc:
+            detail = f"{exc.output or ''} {exc.stderr or ''}"
+            if attempt >= max_retries or not RATE_LIMIT_RE.search(detail):
+                raise
+            sleep(min(max_delay, base_delay * (2 ** attempt)))
+
+def redact_excerpt(text):
+    """Normalize and redact secrets, ANSI codes, and timestamps from an excerpt."""
+    return normalize(text)
 
 def pages(path, key):
     for page in range(1, 101):
@@ -26,14 +42,26 @@ ALLOWED_REPOSITORIES = frozenset({
 def collect(repo, limit):
     if repo not in ALLOWED_REPOSITORIES:
         raise ValueError("Repository not allowlisted")
+    collected_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     for index, run in enumerate(pages(f"repos/{repo}/actions/runs?status=failure", "workflow_runs")):
         if index >= limit:
             break
         attempt = run["run_attempt"]
         for job in pages(f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs", "jobs"):
             if job["conclusion"] == "failure":
-                yield {"repository": repo, "run_id": run["id"], "attempt": attempt,
-                       "job_id": job["id"], "created_at": run["created_at"], "label": None}
+                yield {
+                    "repository": repo,
+                    "run_id": run["id"],
+                    "attempt": attempt,
+                    "job_id": job["id"],
+                    "created_at": run["created_at"],
+                    "workflow_id": run.get("workflow_id"),
+                    "workflow_name": run.get("name"),
+                    "head_sha": run.get("head_sha"),
+                    "job_name": job.get("name"),
+                    "collected_at": collected_at,
+                    "label": None,
+                }
 
 def main():
     parser = argparse.ArgumentParser()

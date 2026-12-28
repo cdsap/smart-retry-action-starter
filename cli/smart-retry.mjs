@@ -21,7 +21,7 @@ try {
   const model=JSON.parse(await bounded(modelPath,250000));
   const result=classify(model,await bounded(log,65536));
   const output=result ? {decision:result.aboveThreshold?'candidate':'below_threshold',score:result.score,coverage:result.coverage,modelVersion:model.model_version} : {decision:'abstain'};
-  if(result && rest.includes('--explain')) output.contributions=result.contributions.slice(0,10).map(({contribution},index)=>({rank:index+1,contribution}));
+  if(result && rest.includes('--explain')) output.contributions=result.contributions.slice(0,10).map(({feature,contribution},index)=>({rank:index+1,feature,contribution}));
   console.log(JSON.stringify(output,null,2));
 } catch {
   console.error('Classification failed: invalid arguments, input or model');
