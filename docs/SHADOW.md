@@ -1,0 +1,2 @@
+# Shadow action prototype
+Stacked on S07. Requires a built dist directory and a reviewed model and local excerpt. No token, GitHub API calls, or retry side effects. Do not deploy yet: package dist reproducibly, add integration tests, validate model provenance, implement trusted attempt-specific log retrieval and integrate S09 before release. Never run untrusted checkout in a privileged workflow_run controller.
