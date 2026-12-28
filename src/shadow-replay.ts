@@ -2,7 +2,10 @@ import { classify, type Model } from './inference.js';
 import { decide } from './retry-policy.js';
 
 export const SHADOW_CONTROLLER_WORKFLOW = 'smart-retry-shadow';
-export const DEFAULT_ALLOWED_REPOSITORIES = ['cdsap/ProjectGenerator'] as const;
+export const DEFAULT_ALLOWED_REPOSITORIES = [
+  'cdsap/ProjectGenerator',
+  'ZacSweers/metro',
+] as const;
 
 export interface ShadowJobInput {
   jobId: number;

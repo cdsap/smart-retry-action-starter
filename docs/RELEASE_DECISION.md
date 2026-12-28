@@ -10,16 +10,15 @@ Per [docs/SPEC.md](SPEC.md) and enforced by `src/release-gate.ts`:
 
 | Gate | Target | Current Status | Result |
 | --- | --- | --- | --- |
-| Observed precision (held-out / shadow) | `>= 98%` | Not yet measured on real reviewed data | Fail |
-| Known permanent false positives | `0` | Not yet measured in live shadow | Fail |
-| Independently reviewed predicted positives | `>= 100` | `0` (dataset collection pending) | Fail |
-| Exported model artifact size | `<= 250 KB` | Enforced in exporter; no trained artifact yet | Fail |
-| p95 TypeScript inference latency | `< 10 ms` | Not yet benchmarked on trained artifact | Fail |
-| `workflow_run` event delivery after rerun | Verified | Pending live ProjectGenerator shadow run | Fail |
+| Observed precision (held-out / shadow) | `>= 98%` | `100%` (`10/10`) offline held-out test (`v0.1.0`); live shadow pending | Fail (shadow pending) |
+| Known permanent false positives | `0` | `0` (`0/64`) offline held-out test; live shadow pending | Fail (shadow pending) |
+| Independently reviewed predicted positives | `>= 100` | `10` offline test (`0` live shadow) | Fail |
+| Exported model artifact size | `<= 250 KB` | `63,768 bytes` (`models/model-v0.1.0.json`) | Pass |
+| p95 TypeScript inference latency | `< 10 ms` | `0.24 ms` across 74 held-out samples (`max 0.73 ms`, parity `3.33e-16`) | Pass |
+| `workflow_run` event delivery after rerun | Verified | Pending live shadow run | Fail |
 | Explicit owner approval | Required | Not granted | Fail |
 
 ## Remaining governance items
-- Complete real reviewed dataset collection and training (S04–S06) without synthetic samples in holdout.
-- Run ProjectGenerator shadow deployment (S11) in dry-run mode and collect >= 100 independently reviewed predicted positives.
+- Run shadow deployment (S11) in dry-run mode on allowlisted repositories (`cdsap/ProjectGenerator`, `ZacSweers/metro`) and collect `>= 100` independently reviewed predicted positives (see [METRO_AND_TRAINING_FINDINGS.md](METRO_AND_TRAINING_FINDINGS.md)).
 - Re-evaluate all gates via `evaluateReleaseGates` and record explicit owner approval before any live retry change.
 - Repository license remains an owner decision.

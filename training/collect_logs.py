@@ -17,8 +17,10 @@ def pages(path, key):
             return
     raise RuntimeError("Pagination limit reached")
 
+ALLOWED_REPOSITORIES = frozenset({"cdsap/ProjectGenerator", "ZacSweers/metro"})
+
 def collect(repo, limit):
-    if repo != "cdsap/ProjectGenerator":
+    if repo not in ALLOWED_REPOSITORIES:
         raise ValueError("Repository not allowlisted")
     for index, run in enumerate(pages(f"repos/{repo}/actions/runs?status=failure", "workflow_runs")):
         if index >= limit:

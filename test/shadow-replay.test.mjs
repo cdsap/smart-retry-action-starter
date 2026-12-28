@@ -65,6 +65,37 @@ test('replays ProjectGenerator 429 failure in dry-run shadow mode without reques
   assert.equal(result.eventDelivered, true);
 });
 
+test('replays ZacSweers/metro 429 failure in dry-run shadow mode without requesting retry', () => {
+  const result = evaluateShadowRun(
+    model,
+    {
+      repository: 'ZacSweers/metro',
+      workflowName: 'CI',
+      runId: 50290707425,
+      attempt: 1,
+      expectedAttempt: 1,
+      status: 'completed',
+      conclusion: 'failure',
+      eventDelivered: true,
+      jobs: [
+        {
+          jobId: 155121062760,
+          excerpt: 'maven http 429 too many requests',
+          correlated429: true,
+          permanentOrUnknown: false,
+          reviewedLabel: 'retryable',
+        },
+      ],
+    },
+    config
+  );
+  assert.equal(result.eligible, true);
+  assert.equal(result.requestRetry, false);
+  assert.equal(result.reason, 'dry run');
+  assert.equal(result.falsePositive, false);
+  assert.equal(result.eventDelivered, true);
+});
+
 test('flags false positives and missing workflow_run event delivery in summary', () => {
   const fpRun = evaluateShadowRun(
     model,
