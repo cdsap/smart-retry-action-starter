@@ -20,3 +20,19 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["attempt"], 2)
         self.assertIsNone(result[0]["label"])
+
+    @patch("collect_logs.pages")
+    def test_metro_allowlisted(self, pages):
+        pages.side_effect = [[{"id": 10, "run_attempt": 1, "created_at": "date"}],
+                             [{"id": 30, "conclusion": "failure"}]]
+        result = list(collect("ZacSweers/metro", 1))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["repository"], "ZacSweers/metro")
+
+    @patch("collect_logs.pages")
+    def test_dependency_analysis_plugin_allowlisted(self, pages):
+        pages.side_effect = [[{"id": 20, "run_attempt": 1, "created_at": "date"}],
+                             [{"id": 40, "conclusion": "failure"}]]
+        result = list(collect("autonomousapps/dependency-analysis-gradle-plugin", 1))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["repository"], "autonomousapps/dependency-analysis-gradle-plugin")
