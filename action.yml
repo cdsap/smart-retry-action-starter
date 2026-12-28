@@ -1,0 +1,18 @@
+name: Smart Retry Shadow
+description: Read-only classification of a local CI failure excerpt
+inputs:
+  log-path:
+    description: Path to a reviewed failure excerpt
+    required: true
+  model-path:
+    description: Path to a validated JSON model
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        LOG_PATH: ${{ inputs.log-path }}
+        MODEL_PATH: ${{ inputs.model-path }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: node "$ACTION_DIR/action/shadow.mjs"
