@@ -5,6 +5,7 @@ export const SHADOW_CONTROLLER_WORKFLOW = 'smart-retry-shadow';
 export const DEFAULT_ALLOWED_REPOSITORIES = [
   'cdsap/ProjectGenerator',
   'ZacSweers/metro',
+  'autonomousapps/dependency-analysis-gradle-plugin',
 ] as const;
 
 export interface ShadowJobInput {
