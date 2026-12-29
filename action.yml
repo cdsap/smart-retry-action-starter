@@ -1,24 +1,24 @@
-name: Smart Retry Action
-description: Classify failed CI workflow runs and optionally rerun transient dependency HTTP 429 failures (dry-run by default)
+name: Smart Retry Gradle 429
+description: Automatically retries failed GitHub Actions jobs caused by transient Gradle/Maven HTTP 429 (Too Many Requests) errors
 inputs:
   token:
-    description: GitHub token with actions:read (dry-run) or actions:write (live retries)
+    description: GitHub token with actions:write (or actions:read in dry-run mode)
     required: false
     default: ${{ github.token }}
   run-id:
-    description: Triggering workflow_run ID to evaluate (omit to use single-log local mode via log-path)
+    description: Triggering workflow_run ID (defaults to github.event.workflow_run.id)
     required: false
-    default: ''
+    default: ${{ github.event.workflow_run.id }}
   expected-attempt:
-    description: Expected run_attempt of the triggering workflow_run
+    description: Expected run_attempt (defaults to github.event.workflow_run.run_attempt)
     required: false
-    default: ''
+    default: ${{ github.event.workflow_run.run_attempt }}
   repository:
-    description: Target repository in owner/repo format (defaults to github.repository)
+    description: Target repository in owner/repo format
     required: false
     default: ${{ github.repository }}
   head-repository:
-    description: Head repository of the triggering workflow_run (defaults to repository)
+    description: Head repository of the triggering workflow_run
     required: false
     default: ${{ github.event.workflow_run.head_repository.full_name }}
   workflow-name:
@@ -26,19 +26,19 @@ inputs:
     required: false
     default: ${{ github.event.workflow_run.name }}
   allowed-workflows:
-    description: Comma-separated allowlisted workflow names (empty allows any non-controller workflow)
+    description: Optional comma-separated workflow names to retry (empty allows any non-controller workflow)
     required: false
     default: ''
   max-retries:
-    description: Maximum retry attempts (0-5)
+    description: Maximum automatic retry attempts (0-5)
     required: false
     default: '3'
   confidence-threshold:
-    description: Classifier confidence threshold (0.5-1.0; defaults to model threshold)
+    description: Classifier confidence threshold (0.5-1.0; defaults to bundled model threshold 0.80)
     required: false
     default: ''
   initial-delay-seconds:
-    description: Initial backoff delay in seconds before live rerun
+    description: Initial backoff delay in seconds before rerunning
     required: false
     default: '60'
   backoff-multiplier:
@@ -50,20 +50,20 @@ inputs:
     required: false
     default: '300'
   dry-run:
-    description: Dry-run shadow mode (defaults to true; set to false with actions:write to enable live retries)
+    description: Set to 'true' to classify without triggering reruns
     required: false
-    default: 'true'
+    default: 'false'
   model-path:
-    description: Path to a validated JSON model (defaults to bundled models/model-v0.1.0.json)
+    description: Path to a JSON model (defaults to bundled models/model-v0.1.0.json)
     required: false
     default: ''
   log-path:
-    description: Path to a local failure excerpt (used only when run-id is omitted)
+    description: Optional local log file path for standalone classification (skips GitHub API)
     required: false
     default: ''
 outputs:
   decision:
-    description: Classification/controller decision (retry, candidate, below_threshold, abstain, or blocked)
+    description: Controller decision (retry, candidate, below_threshold, abstain, or blocked)
     value: ${{ steps.smart-retry.outputs.decision }}
   reason:
     description: Deterministic decision reason

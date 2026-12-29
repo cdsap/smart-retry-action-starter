@@ -83,11 +83,9 @@ async function emitOutputs(result) {
 export async function run(fetchFn = fetch) {
   const modelPathInput = process.env.MODEL_PATH?.trim() || path.join(ACTION_ROOT, 'models/model-v0.1.0.json');
   const model = JSON.parse(await readBounded(modelPathInput, 250_000));
-  const runIdRaw = process.env.RUN_ID?.trim();
+  const logPath = process.env.LOG_PATH?.trim();
 
-  if (!runIdRaw) {
-    const logPath = process.env.LOG_PATH?.trim();
-    if (!logPath) throw new Error('Either RUN_ID or LOG_PATH is required');
+  if (logPath) {
     const scored = classify(model, await readBounded(logPath, 65_536));
     const result = {
       mode: 'shadow',
@@ -103,6 +101,8 @@ export async function run(fetchFn = fetch) {
     return result;
   }
 
+  const runIdRaw = process.env.RUN_ID?.trim();
+  if (!runIdRaw) throw new Error('Either RUN_ID or LOG_PATH is required');
   const runId = Number(runIdRaw);
   const expectedAttempt = Number(process.env.EXPECTED_ATTEMPT?.trim());
   const token = process.env.GITHUB_TOKEN?.trim() || '';
@@ -130,7 +130,7 @@ export async function run(fetchFn = fetch) {
       initialDelaySeconds: parseOptionalNumber(process.env.INITIAL_DELAY_SECONDS),
       backoffMultiplier: parseOptionalNumber(process.env.BACKOFF_MULTIPLIER),
       maxDelaySeconds: parseOptionalNumber(process.env.MAX_DELAY_SECONDS),
-      dryRun: parseBool(process.env.DRY_RUN, true),
+      dryRun: parseBool(process.env.DRY_RUN, false),
     }
   );
 

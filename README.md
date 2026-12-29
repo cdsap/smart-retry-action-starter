@@ -1,11 +1,12 @@
 # Smart Retry Action
 
-Automatically detects and retries failed CI jobs caused by transient public dependency **HTTP 429 (`Too Many Requests`)** errors (Maven Central, Gradle Plugin Portal, etc.) using a bundled TF-IDF + logistic regression model (`models/model-v0.1.0.json`)—zero runtime dependencies, no LLMs. Permanent failures (compile, test, lint) are never retried.
+Automatically retries failed Gradle CI jobs when they fail due to transient **HTTP 429 (`Too Many Requests`)** errors from Maven Central or Gradle Plugin Portal, while leaving real compile/test/lint failures alone.
+
+Uses a bundled TF-IDF + logistic regression model ([models/model-v0.1.0.json](models/model-v0.1.0.json)) and bundled `dist/`—zero runtime dependencies, no LLMs, no build step required.
 
 ## Usage
 
-### GitHub Action (auto-retry HTTP 429 failures)
-Add `.github/workflows/smart-retry.yml` to your repository (uses the bundled `models/model-v0.1.0.json` and `dist/` out of the box—no build step needed):
+Add `.github/workflows/smart-retry.yml` to your repository:
 
 ```yaml
 name: Smart Retry
@@ -15,7 +16,7 @@ on:
     types: [completed]
 
 permissions:
-  actions: write   # use `actions: read` if running with dry-run: 'true'
+  actions: write
   contents: read
 
 concurrency:
@@ -23,47 +24,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  smart-retry:
+  retry-on-429:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: cdsap/smart-retry-action-starter@<pinned-sha>
-        with:
-          run-id: ${{ github.event.workflow_run.id }}
-          expected-attempt: ${{ github.event.workflow_run.run_attempt }}
-          allowed-workflows: CI
-          dry-run: 'false'   # omit or set 'true' for shadow / dry-run mode
+      - uses: cdsap/smart-retry-action-starter@main
 ```
 
-Outputs: `decision` (`retry` | `candidate` | `below_threshold` | `abstain` | `blocked`), `reason`, `retry-count`, `model-version`, `retry-requested`, and `score`.
+That's it. When `CI` fails, the action fetches the failed job logs, checks them with the bundled model, waits with exponential backoff (`60s → 120s → 240s`, max 3 retries), and reruns only failed jobs if every failed job is a correlated Gradle HTTP 429.
 
-### CLI
+### Optional Inputs
+| Input | Default | Description |
+| --- | --- | --- |
+| `max-retries` | `'3'` | Max automatic retries (`0`–`5`, includes manual reruns) |
+| `allowed-workflows` | `''` | Comma-separated workflow names (empty allows any non-controller workflow) |
+| `initial-delay-seconds` | `'60'` | Initial backoff delay before rerunning (`backoff-multiplier: '2'`, `max-delay-seconds: '300'`) |
+| `dry-run` | `'false'` | Set `'true'` (with `actions: read`) to classify without triggering reruns |
+
+## CLI
+Test any local failure log against the bundled model:
 ```bash
-npm install --ignore-scripts && npm run build
 node cli/smart-retry.mjs classify path/to/failure.log --model models/model-v0.1.0.json --explain
 ```
 
-`--explain` prints the top signed vocabulary contributions without exposing raw log secrets.
-
 ## Model (`models/model-v0.1.0.json`)
-
 | Property | Value |
 | --- | --- |
-| Pipeline | ASCII TF-IDF (1–2 n-grams, 2,000 features, sublinear TF, L2) + balanced Logistic Regression (`C=1`) |
-| Threshold | `0.80` |
-| Dataset (kept outside git) | `508` deduplicated real failures (`67` dependency HTTP 429s across 14 repos, `441` permanent failures across 38 repos) from 2,273 scanned jobs across 53 Gradle/Kotlin repositories |
-| Splits (chronological, run-grouped) | `train` 304 (`40`/`264`), `validation` 101 (`13`/`88`), `test` 103 (`14`/`89`) |
-| Validation / Held-out Test | Val: `100%` precision, `100%` recall (`13/13`, `0/88` FP) · Test: `100%` precision, `92.9%` recall (`13/14`, `0/89` FP) |
-| Artifact / Latency / Parity | `114 KB` (`<= 250 KB`) · TS `p95 0.32 ms` (`< 10 ms`) · Python/TS max diff `7.77e-16` (`<= 1e-8`) |
+| Pipeline | ASCII TF-IDF (1–2 n-grams, 2,000 features) + balanced Logistic Regression (`C=1`), threshold `0.80` |
+| Dataset (outside git) | `508` deduplicated real failures (`67` Gradle HTTP 429s across 14 repos, `441` permanent failures across 38 repos) from 2,273 scanned jobs across 53 Gradle/Kotlin repositories |
+| Held-out Test (`103` samples, 15 repos) | `100%` precision (`13/13`, `0/89` FP), `92.9%` recall (`13/14`) |
+| Size / Latency / Parity | `114 KB` · `p95 0.32 ms` · Python/TS parity `7.77e-16` |
 
-## Development & Retraining
+## Development
 ```bash
-npm run lint && npm run test:coverage          # TypeScript/Node tests + coverage
-python training/check_coverage.py              # Python tests + coverage
-python training/train.py train.jsonl val.jsonl test.jsonl --export-out models/model-v0.1.0.json --model-version v0.1.0
+npm run lint && npm run test:coverage
+python training/check_coverage.py
 ```
-
-## Docs
-[Spec](docs/SPEC.md) · [Model & Findings](docs/METRO_AND_TRAINING_FINDINGS.md) · [Shadow Deployment](docs/SHADOW_DEPLOYMENT.md) · [Release Decision](docs/RELEASE_DECISION.md) · [CLI](docs/CLI.md) · [Dataset Protocol](dataset/README.md)

@@ -6,7 +6,7 @@ const TS_PREFIX_RE = /^\d{4}-\d{2}-\d{2}T\S+\s+/;
 const HTTP_429_RE = /(?:status(?:\s+code)?\s*(?:=|:|is)?\s*429\b|http(?:\/\d(?:\.\d)?)?\s+429\b|received\s+status\s+code\s+429\b|too\s+many\s+requests)/i;
 const DEP_HOST_OR_RESOLVE_RE = /(?:repo\.maven\.apache\.org|repo1\.maven\.org|plugins\.gradle\.org|services\.gradle\.org|dl\.google\.com|maven-metadata\.xml|could not resolve|could not download|could not get|could not head|failed to get resource|repository (?:mavenrepo|gradle central plugin repository) is disabled|artifactresolutionexception)/i;
 const FAILURE_ANCHOR_RE = /(?:FAILURE:\s+Build failed|What went wrong:|Execution failed for task|##\[error\]|Caused by:|AssertionError|Compilation error)/i;
-const CONTROLLER_WORKFLOW_NAMES = new Set(['smart-retry-shadow', 'Smart Retry Shadow']);
+const CONTROLLER_WORKFLOW_NAMES = new Set(['smart-retry-shadow', 'Smart Retry Shadow', 'Smart Retry']);
 function cleanAsciiLine(line) {
     return line
         .replace(ANSI_RE, '')

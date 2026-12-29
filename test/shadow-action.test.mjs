@@ -156,10 +156,12 @@ test('shadow action fails closed on oversized or missing files', () => {
   }
 });
 
-test('action.yml and trusted controller workflow enforce dry-run safety defaults', () => {
+test('action.yml and trusted controller workflow enforce safe defaults', () => {
   const actionYml = fs.readFileSync(ACTION_YML_PATH, 'utf8');
   assert.match(actionYml, /dry-run:/);
-  assert.match(actionYml, /default:\s*'true'/);
+  assert.match(actionYml, /default:\s*'false'/);
+  assert.match(actionYml, /run-id:/);
+  assert.match(actionYml, /github\.event\.workflow_run\.id/);
   assert.match(actionYml, /decision:/);
   assert.match(actionYml, /score:/);
   assert.match(actionYml, /retry-requested:/);

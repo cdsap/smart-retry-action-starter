@@ -18,7 +18,7 @@ const DEP_HOST_OR_RESOLVE_RE =
 const FAILURE_ANCHOR_RE =
   /(?:FAILURE:\s+Build failed|What went wrong:|Execution failed for task|##\[error\]|Caused by:|AssertionError|Compilation error)/i;
 
-const CONTROLLER_WORKFLOW_NAMES = new Set(['smart-retry-shadow', 'Smart Retry Shadow']);
+const CONTROLLER_WORKFLOW_NAMES = new Set(['smart-retry-shadow', 'Smart Retry Shadow', 'Smart Retry']);
 
 export interface ControllerParams {
   token: string;
