@@ -9,6 +9,10 @@ inputs:
     description: Working directory for command execution (optional)
     required: false
     default: ''
+  gradlew-path:
+    description: Path to gradlew when using as a step before ./gradlew (defaults to ./gradlew)
+    required: false
+    default: ''
   token:
     description: GitHub token with actions:write (or actions:read in dry-run mode)
     required: false
@@ -96,6 +100,7 @@ runs:
       env:
         COMMAND: ${{ inputs.command }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        GRADLEW_PATH: ${{ inputs.gradlew-path }}
         GITHUB_TOKEN: ${{ inputs.token }}
         GITHUB_REPOSITORY: ${{ inputs.repository }}
         HEAD_REPOSITORY: ${{ inputs.head-repository }}

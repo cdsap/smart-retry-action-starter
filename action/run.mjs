@@ -1,10 +1,54 @@
 import { spawn } from 'node:child_process';
-import { appendFile, open } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runWithSmartRetry } from '../dist/command-runner.js';
 import { evaluateAndAct } from '../dist/controller.js';
 import { classify } from '../dist/inference.js';
+
+const SHIM_MARKER = '# smart-retry-gradlew-shim';
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+export async function installGradlewShim(options = {}) {
+  const gradlewPath = path.resolve(options.gradlewPath || path.join(process.cwd(), 'gradlew'));
+  const existing = await readFile(gradlewPath, 'utf8');
+  if (existing.includes(SHIM_MARKER)) {
+    return { installed: true, alreadyInstalled: true, gradlewPath };
+  }
+  const backupDir = path.join(
+    options.tempDir || process.env.RUNNER_TEMP || os.tmpdir(),
+    'smart-retry-gradlew'
+  );
+  await mkdir(backupDir, { recursive: true });
+  const realPath = path.join(backupDir, 'gradlew.orig');
+  await copyFile(gradlewPath, realPath);
+  await chmod(realPath, 0o755);
+
+  const wrapperScript = path.join(ACTION_ROOT, 'action/gradlew-wrapper.mjs');
+  const modelPath = options.modelPath || path.join(ACTION_ROOT, 'models/model-v0.1.0.json');
+  const shim = [
+    '#!/usr/bin/env bash',
+    SHIM_MARKER,
+    `export SMART_RETRY_REAL_GRADLEW=${shellQuote(realPath)}`,
+    `export SMART_RETRY_MODEL_PATH=${shellQuote(modelPath)}`,
+    `export SMART_RETRY_MAX_RETRIES=${shellQuote(options.maxRetries ?? '3')}`,
+    `export SMART_RETRY_THRESHOLD=${shellQuote(options.confidenceThreshold ?? '')}`,
+    `export SMART_RETRY_INITIAL_DELAY=${shellQuote(options.initialDelaySeconds ?? '60')}`,
+    `export SMART_RETRY_BACKOFF_MULTIPLIER=${shellQuote(options.backoffMultiplier ?? '2')}`,
+    `export SMART_RETRY_MAX_DELAY=${shellQuote(options.maxDelaySeconds ?? '300')}`,
+    `export SMART_RETRY_DRY_RUN=${shellQuote(options.dryRun ? 'true' : 'false')}`,
+    `exec ${shellQuote(process.execPath)} ${shellQuote(wrapperScript)} "$@"`,
+    '',
+  ].join('\n');
+
+  await writeFile(gradlewPath, shim, 'utf8');
+  await chmod(gradlewPath, 0o755);
+  return { installed: true, alreadyInstalled: false, gradlewPath, realPath };
+}
 
 export function spawnShellCommand(command, workingDirectory, maxCaptureChars = 200_000) {
   return new Promise((resolve, reject) => {
@@ -152,7 +196,30 @@ export async function run(fetchFn = fetch, execFn = spawnShellCommand, sleepFn =
   }
 
   const runIdRaw = process.env.RUN_ID?.trim();
-  if (!runIdRaw) throw new Error('Either RUN_ID or LOG_PATH is required');
+  if (!runIdRaw) {
+    const shimInfo = await installGradlewShim({
+      gradlewPath: process.env.GRADLEW_PATH?.trim() || undefined,
+      modelPath: modelPathInput,
+      maxRetries: process.env.MAX_RETRIES?.trim() || '3',
+      confidenceThreshold: process.env.CONFIDENCE_THRESHOLD?.trim() || '',
+      initialDelaySeconds: process.env.INITIAL_DELAY_SECONDS?.trim() || '60',
+      backoffMultiplier: process.env.BACKOFF_MULTIPLIER?.trim() || '2',
+      maxDelaySeconds: process.env.MAX_DELAY_SECONDS?.trim() || '300',
+      dryRun: parseBool(process.env.DRY_RUN, false),
+    });
+    const result = {
+      mode: parseBool(process.env.DRY_RUN, false) ? 'shadow' : 'live',
+      decision: 'installed',
+      reason: shimInfo.alreadyInstalled ? 'gradlew shim already installed' : 'gradlew shim installed',
+      retryCount: 0,
+      modelVersion: model.model_version,
+      retryRequested: false,
+      score: null,
+    };
+    await emitOutputs(result);
+    console.log(JSON.stringify(result));
+    return result;
+  }
   const runId = Number(runIdRaw);
   const expectedAttempt = Number(process.env.EXPECTED_ATTEMPT?.trim());
   const token = process.env.GITHUB_TOKEN?.trim() || '';
