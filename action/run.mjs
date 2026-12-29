@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
-import { appendFile, chmod, copyFile, mkdir, open, readFile, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { appendFile, chmod, copyFile, open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runWithSmartRetry } from '../dist/command-runner.js';
@@ -19,12 +18,8 @@ export async function installGradlewShim(options = {}) {
   if (existing.includes(SHIM_MARKER)) {
     return { installed: true, alreadyInstalled: true, gradlewPath };
   }
-  const backupDir = path.join(
-    options.tempDir || process.env.RUNNER_TEMP || os.tmpdir(),
-    'smart-retry-gradlew'
-  );
-  await mkdir(backupDir, { recursive: true });
-  const realPath = path.join(backupDir, 'gradlew.orig');
+  // Keep backup next to gradlew so APP_HOME ($(dirname "$0")) resolves gradle/wrapper/gradle-wrapper.jar.
+  const realPath = path.join(path.dirname(gradlewPath), '.gradlew.smart-retry-orig');
   await copyFile(gradlewPath, realPath);
   await chmod(realPath, 0o755);
 
