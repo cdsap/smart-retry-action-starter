@@ -1,14 +1,24 @@
 # Smart Retry Action
 
-Automatically retries failed Gradle commands or CI jobs when they fail due to transient **HTTP 429 (`Too Many Requests`)** errors from Maven Central or Gradle Plugin Portal, while failing immediately on real compile/test/lint errors.
+Automatically retries `./gradlew` when it fails due to transient **HTTP 429 (`Too Many Requests`)** errors from Maven Central or Gradle Plugin Portal, while failing immediately on real compile/test/lint errors.
 
 Uses a bundled TF-IDF + logistic regression model ([models/model-v0.1.0.json](models/model-v0.1.0.json)) and bundled `dist/`—zero runtime dependencies, no LLMs, no build step required.
 
 ## Usage
 
-### Option 1: Wrap a Gradle step directly (recommended)
-Drop it into any job step—retries in-place immediately on HTTP 429 with exponential backoff (`60s → 120s → 240s`, max 3 retries), no extra permissions needed:
+### Drop it before your `./gradlew` step (composable, recommended)
+Place it alongside your other setup actions (like `setup-java` or `build-process-watcher`)—no changes to your `./gradlew` commands:
 
+```yaml
+- name: Smart Retry
+  uses: cdsap/smart-retry-action-starter@main
+- name: Run tests
+  run: ./gradlew :project-generator:test
+```
+
+The action wraps `./gradlew` transparently so every `./gradlew` invocation in the job automatically detects Maven/Gradle HTTP 429 failures using the bundled model and retries in-place with exponential backoff (`60s → 120s → 240s`, max 3 retries).
+
+### Alternative: Wrap a single command explicitly
 ```yaml
 - name: Run Gradle tests
   uses: cdsap/smart-retry-action-starter@main
@@ -16,41 +26,13 @@ Drop it into any job step—retries in-place immediately on HTTP 429 with expone
     command: ./gradlew :project-generator:test
 ```
 
-### Option 2: External `workflow_run` controller
-Watch an entire workflow without modifying its steps (requires `actions: write` and must live on `main`):
-
-```yaml
-name: Smart Retry
-on:
-  workflow_run:
-    workflows: [Build]
-    types: [completed]
-
-permissions:
-  actions: write
-  contents: read
-
-concurrency:
-  group: smart-retry-${{ github.event.workflow_run.id }}
-  cancel-in-progress: false
-
-jobs:
-  retry-on-429:
-    if: >-
-      github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
-    steps:
-      - uses: cdsap/smart-retry-action-starter@main
-```
-
 ### Optional Inputs
 | Input | Default | Description |
 | --- | --- | --- |
-| `command` | `''` | Shell/Gradle command to execute and retry in-place on HTTP 429 |
-| `working-directory` | `''` | Working directory for `command` |
 | `max-retries` | `'3'` | Max automatic retries (`0`–`5`) |
 | `initial-delay-seconds` | `'60'` | Initial backoff delay (`backoff-multiplier: '2'`, `max-delay-seconds: '300'`) |
+| `gradlew-path` | `./gradlew` | Path to `gradlew` when composing before `./gradlew` |
+| `command` | `''` | Explicit shell command to wrap instead of `./gradlew` shim |
 | `dry-run` | `'false'` | Set `'true'` to classify without retrying |
 
 ## CLI

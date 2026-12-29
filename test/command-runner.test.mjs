@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runWithSmartRetry } from '../dist/command-runner.js';
-import { run as runAction, spawnShellCommand } from '../action/run.mjs';
+import { installGradlewShim, run as runAction, spawnShellCommand } from '../action/run.mjs';
+import { runGradlewWrapper, spawnBinary } from '../action/gradlew-wrapper.mjs';
 
 const MODEL_PATH = new URL('../models/model-v0.1.0.json', import.meta.url).pathname;
 const model = JSON.parse(fs.readFileSync(MODEL_PATH, 'utf8'));
@@ -159,5 +161,95 @@ test('action/run.mjs executes COMMAND mode and propagates non-zero exit code on 
       if (!(k in origEnv)) delete process.env[k];
     }
     Object.assign(process.env, origEnv);
+  }
+});
+
+test('installGradlewShim wraps ./gradlew transparently and retries HTTP 429 end-to-end', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smart-retry-gradlew-'));
+  const origEnv = { ...process.env };
+  try {
+    const gradlewPath = path.join(dir, 'gradlew');
+    const counterPath = path.join(dir, 'attempts.txt');
+    // Fake gradlew: fails with Maven 429 on attempt 1, succeeds on attempt 2, echoes args
+    fs.writeFileSync(
+      gradlewPath,
+      [
+        '#!/usr/bin/env bash',
+        `COUNT_FILE="${counterPath}"`,
+        'N=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)',
+        'N=$((N + 1))',
+        'echo "$N" > "$COUNT_FILE"',
+        'if [ "$N" -eq 1 ]; then',
+        '  echo "Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.5.0." >&2',
+        `  echo "Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.pom'." >&2`,
+        '  echo "Received status code 429 from server: Too Many Requests" >&2',
+        '  exit 1',
+        'fi',
+        'echo "SUCCESS args=$*"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 }
+    );
+
+    // Install via action/run.mjs (no COMMAND, no LOG_PATH, no RUN_ID)
+    Object.assign(process.env, {
+      GRADLEW_PATH: gradlewPath,
+      RUNNER_TEMP: dir,
+      INITIAL_DELAY_SECONDS: '0',
+      MAX_RETRIES: '2',
+      DRY_RUN: 'false',
+      MODEL_PATH,
+    });
+    delete process.env.COMMAND;
+    delete process.env.LOG_PATH;
+    delete process.env.RUN_ID;
+
+    const installed = await runAction();
+    assert.equal(installed.decision, 'installed');
+
+    // Idempotent second install
+    const second = await installGradlewShim({ gradlewPath, tempDir: dir, modelPath: MODEL_PATH });
+    assert.equal(second.alreadyInstalled, true);
+
+    // Execute ./gradlew directly — should fail once with 429, auto-retry, and succeed on attempt 2!
+    const stdout = execFileSync(gradlewPath, [':project-generator:test', '--tests', 'FooTest'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.ok(stdout.includes('SUCCESS args=:project-generator:test --tests FooTest'));
+    assert.equal(fs.readFileSync(counterPath, 'utf8').trim(), '2');
+
+    // Error branch when SMART_RETRY_REAL_GRADLEW is unset
+    delete process.env.SMART_RETRY_REAL_GRADLEW;
+    await assert.rejects(() => runGradlewWrapper([]), /SMART_RETRY_REAL_GRADLEW/);
+
+    // Non-zero exit propagation and spawnBinary truncation
+    const binRes = await spawnBinary('bash', ['-c', 'printf 0123456789ABCDEF'], 6);
+    assert.equal(binRes.output, 'ABCDEF');
+    process.env.SMART_RETRY_REAL_GRADLEW = gradlewPath;
+    process.env.SMART_RETRY_MODEL_PATH = MODEL_PATH;
+    process.env.SMART_RETRY_MAX_RETRIES = '1';
+    process.env.SMART_RETRY_INITIAL_DELAY = '0';
+    process.env.SMART_RETRY_DRY_RUN = 'false';
+    const origCode = process.exitCode;
+    const failWrap = await runGradlewWrapper(
+      [':test'],
+      async () => ({ exitCode: 3, output: COMPILE_ERR_OUTPUT }),
+      async () => {}
+    );
+    assert.equal(failWrap.exitCode, 3);
+    assert.equal(process.exitCode, 3);
+    process.exitCode = origCode;
+
+    // Also cover dry-run shim install
+    process.env.DRY_RUN = 'true';
+    const dryInstalled = await runAction();
+    assert.equal(dryInstalled.mode, 'shadow');
+  } finally {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in origEnv)) delete process.env[k];
+    }
+    Object.assign(process.env, origEnv);
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
