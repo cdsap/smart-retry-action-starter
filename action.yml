@@ -1,6 +1,22 @@
 name: Smart Retry Gradle 429
 description: Automatically retries failed GitHub Actions jobs caused by transient Gradle/Maven HTTP 429 (Too Many Requests) errors
 inputs:
+  mode:
+    description: Execution mode (install-shell, command, controller, gradlew-shim, or auto)
+    required: false
+    default: ''
+  job-max-retries:
+    description: Optional job-wide retry cap across all steps (0-20)
+    required: false
+    default: ''
+  jitter-ratio:
+    description: Backoff jitter ratio (0-0.5, default 0.2)
+    required: false
+    default: '0.2'
+  allowed-test-hosts:
+    description: Comma-separated extra hosts allowed for local integration tests (e.g. 127.0.0.1)
+    required: false
+    default: ''
   command:
     description: Shell/Gradle command to run and automatically retry in-place on HTTP 429 failures
     required: false
@@ -98,6 +114,10 @@ runs:
     - id: smart-retry
       shell: bash
       env:
+        ACTION_MODE: ${{ inputs.mode }}
+        JOB_MAX_RETRIES: ${{ inputs.job-max-retries }}
+        JITTER_RATIO: ${{ inputs.jitter-ratio }}
+        ALLOWED_TEST_HOSTS: ${{ inputs.allowed-test-hosts }}
         COMMAND: ${{ inputs.command }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
         GRADLEW_PATH: ${{ inputs.gradlew-path }}
