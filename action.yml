@@ -1,34 +1,105 @@
-name: Smart Retry Shadow
-description: Read-only shadow classification of a local CI failure excerpt (dry-run enforced)
+name: Smart Retry Gradle 429
+description: Automatically retries failed GitHub Actions jobs caused by transient Gradle/Maven HTTP 429 (Too Many Requests) errors
 inputs:
-  log-path:
-    description: Path to a reviewed failure excerpt
-    required: true
-  model-path:
-    description: Path to a validated JSON model
-    required: true
-  dry-run:
-    description: Dry-run shadow mode (defaults to true; live retries are disabled)
+  token:
+    description: GitHub token with actions:write (or actions:read in dry-run mode)
     required: false
-    default: 'true'
+    default: ${{ github.token }}
+  run-id:
+    description: Triggering workflow_run ID (defaults to github.event.workflow_run.id)
+    required: false
+    default: ${{ github.event.workflow_run.id }}
+  expected-attempt:
+    description: Expected run_attempt (defaults to github.event.workflow_run.run_attempt)
+    required: false
+    default: ${{ github.event.workflow_run.run_attempt }}
+  repository:
+    description: Target repository in owner/repo format
+    required: false
+    default: ${{ github.repository }}
+  head-repository:
+    description: Head repository of the triggering workflow_run
+    required: false
+    default: ${{ github.event.workflow_run.head_repository.full_name }}
+  workflow-name:
+    description: Name of the triggering workflow
+    required: false
+    default: ${{ github.event.workflow_run.name }}
+  allowed-workflows:
+    description: Optional comma-separated workflow names to retry (empty allows any non-controller workflow)
+    required: false
+    default: ''
+  max-retries:
+    description: Maximum automatic retry attempts (0-5)
+    required: false
+    default: '3'
+  confidence-threshold:
+    description: Classifier confidence threshold (0.5-1.0; defaults to bundled model threshold 0.80)
+    required: false
+    default: ''
+  initial-delay-seconds:
+    description: Initial backoff delay in seconds before rerunning
+    required: false
+    default: '60'
+  backoff-multiplier:
+    description: Exponential backoff multiplier
+    required: false
+    default: '2'
+  max-delay-seconds:
+    description: Maximum backoff delay cap in seconds
+    required: false
+    default: '300'
+  dry-run:
+    description: Set to 'true' to classify without triggering reruns
+    required: false
+    default: 'false'
+  model-path:
+    description: Path to a JSON model (defaults to bundled models/model-v0.1.0.json)
+    required: false
+    default: ''
+  log-path:
+    description: Optional local log file path for standalone classification (skips GitHub API)
+    required: false
+    default: ''
 outputs:
   decision:
-    description: Classification decision (candidate, below_threshold, or abstain)
-    value: ${{ steps.classify.outputs.decision }}
-  score:
-    description: Classifier probability score, or empty when abstaining
-    value: ${{ steps.classify.outputs.score }}
+    description: Controller decision (retry, candidate, below_threshold, abstain, or blocked)
+    value: ${{ steps.smart-retry.outputs.decision }}
+  reason:
+    description: Deterministic decision reason
+    value: ${{ steps.smart-retry.outputs.reason }}
+  retry-count:
+    description: Number of retries already attempted (run_attempt - 1)
+    value: ${{ steps.smart-retry.outputs.retry-count }}
+  model-version:
+    description: Model version identifier
+    value: ${{ steps.smart-retry.outputs.model-version }}
   retry-requested:
-    description: Whether a workflow rerun was requested (always false in shadow mode)
-    value: ${{ steps.classify.outputs.retry-requested }}
+    description: Whether a workflow rerun was requested (true or false)
+    value: ${{ steps.smart-retry.outputs.retry-requested }}
+  score:
+    description: Lowest failed-job classifier score, or empty when abstaining
+    value: ${{ steps.smart-retry.outputs.score }}
 runs:
   using: composite
   steps:
-    - id: classify
+    - id: smart-retry
       shell: bash
       env:
-        LOG_PATH: ${{ inputs.log-path }}
-        MODEL_PATH: ${{ inputs.model-path }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        GITHUB_REPOSITORY: ${{ inputs.repository }}
+        HEAD_REPOSITORY: ${{ inputs.head-repository }}
+        RUN_ID: ${{ inputs.run-id }}
+        EXPECTED_ATTEMPT: ${{ inputs.expected-attempt }}
+        WORKFLOW_NAME: ${{ inputs.workflow-name }}
+        ALLOWED_WORKFLOWS: ${{ inputs.allowed-workflows }}
+        MAX_RETRIES: ${{ inputs.max-retries }}
+        CONFIDENCE_THRESHOLD: ${{ inputs.confidence-threshold }}
+        INITIAL_DELAY_SECONDS: ${{ inputs.initial-delay-seconds }}
+        BACKOFF_MULTIPLIER: ${{ inputs.backoff-multiplier }}
+        MAX_DELAY_SECONDS: ${{ inputs.max-delay-seconds }}
         DRY_RUN: ${{ inputs.dry-run }}
+        MODEL_PATH: ${{ inputs.model-path }}
+        LOG_PATH: ${{ inputs.log-path }}
         ACTION_DIR: ${{ github.action_path }}
-      run: node "$ACTION_DIR/action/shadow.mjs"
+      run: node "$ACTION_DIR/action/run.mjs"
