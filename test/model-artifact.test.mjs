@@ -11,7 +11,9 @@ test('exported v0.1.0 model artifact passes schema validation and size budget', 
   const model = JSON.parse(bytes.toString('utf8'));
   validate(model);
   assert.equal(model.model_version, 'v0.1.0');
-  assert.equal(model.threshold, 0.85);
+  assert.equal(model.threshold, 0.8);
+  assert.equal(model.metadata?.class_weight, 'balanced');
+  assert.equal(model.metadata?.feature_count, 2000);
 });
 
 test('exported v0.1.0 model classifies correlated dependency 429 above threshold and compile error below', () => {
