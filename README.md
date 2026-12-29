@@ -1,18 +1,29 @@
 # Smart Retry Action
 
-Automatically retries failed Gradle CI jobs when they fail due to transient **HTTP 429 (`Too Many Requests`)** errors from Maven Central or Gradle Plugin Portal, while leaving real compile/test/lint failures alone.
+Automatically retries failed Gradle commands or CI jobs when they fail due to transient **HTTP 429 (`Too Many Requests`)** errors from Maven Central or Gradle Plugin Portal, while failing immediately on real compile/test/lint errors.
 
 Uses a bundled TF-IDF + logistic regression model ([models/model-v0.1.0.json](models/model-v0.1.0.json)) and bundled `dist/`—zero runtime dependencies, no LLMs, no build step required.
 
 ## Usage
 
-Add `.github/workflows/smart-retry.yml` to your repository:
+### Option 1: Wrap a Gradle step directly (recommended)
+Drop it into any job step—retries in-place immediately on HTTP 429 with exponential backoff (`60s → 120s → 240s`, max 3 retries), no extra permissions needed:
+
+```yaml
+- name: Run Gradle tests
+  uses: cdsap/smart-retry-action-starter@main
+  with:
+    command: ./gradlew :project-generator:test
+```
+
+### Option 2: External `workflow_run` controller
+Watch an entire workflow without modifying its steps (requires `actions: write` and must live on `main`):
 
 ```yaml
 name: Smart Retry
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [Build]
     types: [completed]
 
 permissions:
@@ -33,18 +44,16 @@ jobs:
       - uses: cdsap/smart-retry-action-starter@main
 ```
 
-That's it. When `CI` fails, the action fetches the failed job logs, checks them with the bundled model, waits with exponential backoff (`60s → 120s → 240s`, max 3 retries), and reruns only failed jobs if every failed job is a correlated Gradle HTTP 429.
-
 ### Optional Inputs
 | Input | Default | Description |
 | --- | --- | --- |
-| `max-retries` | `'3'` | Max automatic retries (`0`–`5`, includes manual reruns) |
-| `allowed-workflows` | `''` | Comma-separated workflow names (empty allows any non-controller workflow) |
-| `initial-delay-seconds` | `'60'` | Initial backoff delay before rerunning (`backoff-multiplier: '2'`, `max-delay-seconds: '300'`) |
-| `dry-run` | `'false'` | Set `'true'` (with `actions: read`) to classify without triggering reruns |
+| `command` | `''` | Shell/Gradle command to execute and retry in-place on HTTP 429 |
+| `working-directory` | `''` | Working directory for `command` |
+| `max-retries` | `'3'` | Max automatic retries (`0`–`5`) |
+| `initial-delay-seconds` | `'60'` | Initial backoff delay (`backoff-multiplier: '2'`, `max-delay-seconds: '300'`) |
+| `dry-run` | `'false'` | Set `'true'` to classify without retrying |
 
 ## CLI
-Test any local failure log against the bundled model:
 ```bash
 node cli/smart-retry.mjs classify path/to/failure.log --model models/model-v0.1.0.json --explain
 ```

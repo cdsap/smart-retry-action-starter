@@ -1,8 +1,34 @@
+import { spawn } from 'node:child_process';
 import { appendFile, open } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runWithSmartRetry } from '../dist/command-runner.js';
 import { evaluateAndAct } from '../dist/controller.js';
 import { classify } from '../dist/inference.js';
+
+export function spawnShellCommand(command, workingDirectory, maxCaptureChars = 200_000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bash', ['-eo', 'pipefail', '-c', command], {
+      cwd: workingDirectory || process.cwd(),
+      env: process.env,
+      stdio: ['inherit', 'pipe', 'pipe'],
+    });
+    let captured = '';
+    const append = (chunk, target) => {
+      target.write(chunk);
+      captured += chunk.toString('utf8');
+      if (captured.length > maxCaptureChars) {
+        captured = captured.slice(captured.length - maxCaptureChars);
+      }
+    };
+    child.stdout.on('data', (chunk) => append(chunk, process.stdout));
+    child.stderr.on('data', (chunk) => append(chunk, process.stderr));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      resolve({ exitCode: code ?? 1, output: captured });
+    });
+  });
+}
 
 const ACTION_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -80,9 +106,33 @@ async function emitOutputs(result) {
   }
 }
 
-export async function run(fetchFn = fetch) {
+export async function run(fetchFn = fetch, execFn = spawnShellCommand, sleepFn = undefined) {
   const modelPathInput = process.env.MODEL_PATH?.trim() || path.join(ACTION_ROOT, 'models/model-v0.1.0.json');
   const model = JSON.parse(await readBounded(modelPathInput, 250_000));
+  const command = process.env.COMMAND?.trim();
+
+  if (command) {
+    const result = await runWithSmartRetry(
+      { execFn, sleep: sleepFn },
+      model,
+      {
+        command,
+        workingDirectory: process.env.WORKING_DIRECTORY?.trim() || undefined,
+        maxRetries: parseOptionalNumber(process.env.MAX_RETRIES),
+        confidenceThreshold: parseOptionalNumber(process.env.CONFIDENCE_THRESHOLD),
+        initialDelaySeconds: parseOptionalNumber(process.env.INITIAL_DELAY_SECONDS),
+        backoffMultiplier: parseOptionalNumber(process.env.BACKOFF_MULTIPLIER),
+        maxDelaySeconds: parseOptionalNumber(process.env.MAX_DELAY_SECONDS),
+        dryRun: parseBool(process.env.DRY_RUN, false),
+      }
+    );
+    await emitOutputs(result);
+    if (result.exitCode !== 0) {
+      process.exitCode = result.exitCode;
+    }
+    return result;
+  }
+
   const logPath = process.env.LOG_PATH?.trim();
 
   if (logPath) {
