@@ -1,6 +1,14 @@
 name: Smart Retry Gradle 429
 description: Automatically retries failed GitHub Actions jobs caused by transient Gradle/Maven HTTP 429 (Too Many Requests) errors
 inputs:
+  command:
+    description: Shell/Gradle command to run and automatically retry in-place on HTTP 429 failures
+    required: false
+    default: ''
+  working-directory:
+    description: Working directory for command execution (optional)
+    required: false
+    default: ''
   token:
     description: GitHub token with actions:write (or actions:read in dry-run mode)
     required: false
@@ -86,6 +94,8 @@ runs:
     - id: smart-retry
       shell: bash
       env:
+        COMMAND: ${{ inputs.command }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
         GITHUB_TOKEN: ${{ inputs.token }}
         GITHUB_REPOSITORY: ${{ inputs.repository }}
         HEAD_REPOSITORY: ${{ inputs.head-repository }}
