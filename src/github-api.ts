@@ -2,6 +2,7 @@ export interface ResponseLike {
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
+  text?(): Promise<string>;
   headers?: { get(name: string): string | null };
 }
 
@@ -307,4 +308,43 @@ export async function requestRerunFailedJobs(
       reason: 'reconciliation_fetch_failed',
     };
   }
+}
+
+export async function getJobLog(
+  fetchFn: FetchLike,
+  token: string,
+  repo: string,
+  jobId: number,
+  maxChars = 500_000
+): Promise<string> {
+  assertToken(token);
+  assertValidRepo(repo);
+  assertPositiveInt(jobId, 'jobId');
+  assertPositiveInt(maxChars, 'maxChars');
+
+  const url = `${API_BASE}/repos/${repo}/actions/jobs/${jobId}/logs`;
+  const res = await fetchFn(url, {
+    method: 'GET',
+    headers: githubHeaders(token),
+    redirect: 'manual',
+  });
+
+  let logRes = res;
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers?.get('location');
+    if (!location || !location.startsWith('https://')) {
+      throw new Error('Invalid log redirect location');
+    }
+    // Strip Authorization header on redirect to signed blob storage URL.
+    logRes = await fetchFn(location, {
+      method: 'GET',
+      headers: { 'User-Agent': 'smart-retry-action/0.1.0' },
+    });
+  }
+
+  if (!logRes.ok || typeof logRes.text !== 'function') {
+    throw new Error(`GitHub API job log fetch failed with HTTP ${logRes.status}`);
+  }
+  const body = await logRes.text();
+  return body.length > maxChars ? body.slice(body.length - maxChars) : body;
 }

@@ -8,8 +8,8 @@ on:
       - completed
 
 # Minimal permissions for dry-run shadow mode.
-# Live retries are disabled; `actions: write` must only be granted after
-# shadow validation gates pass and explicit owner approval is recorded.
+# To opt into live automatic retries after shadow validation, change
+# `actions: read` to `actions: write` and set `dry-run: 'false'`.
 permissions:
   actions: read
   contents: read
@@ -42,19 +42,15 @@ jobs:
       - name: Install dependencies and build
         run: npm install --ignore-scripts && npm run build
 
-      - name: Prepare bounded shadow failure excerpt
-        env:
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
-        run: |
-          mkdir -p "${RUNNER_TEMP}/smart-retry"
-          printf 'workflow=%s run_id=%s attempt=%s\n' "$WORKFLOW_NAME" "$RUN_ID" "$RUN_ATTEMPT" > "${RUNNER_TEMP}/smart-retry/excerpt.log"
-
-      - name: Run Smart Retry Shadow (dry-run enforced)
+      - name: Run Smart Retry Shadow (dry-run)
         id: shadow
         uses: ./
         with:
-          log-path: ${{ runner.temp }}/smart-retry/excerpt.log
+          token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          expected-attempt: ${{ github.event.workflow_run.run_attempt }}
+          workflow-name: ${{ github.event.workflow_run.name }}
+          head-repository: ${{ github.event.workflow_run.head_repository.full_name }}
+          allowed-workflows: CI
           model-path: models/model-v0.1.0.json
           dry-run: 'true'

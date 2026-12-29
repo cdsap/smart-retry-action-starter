@@ -1,21 +1,30 @@
 # Smart Retry Action
 
-Classifies failed CI job logs as retryable (correlated public dependency HTTP 429) or non-retryable using TF-IDF and logistic regression—offline Python training, dependency-free TypeScript inference, no LLMs. Currently **dry-run only** (`dry-run: true`); live automatic retries remain disabled pending shadow validation.
+Classifies failed CI job logs as retryable (correlated public dependency HTTP 429) or non-retryable using TF-IDF and logistic regression—offline Python training, dependency-free TypeScript inference, no LLMs. Defaults to **dry-run shadow mode** (`dry-run: 'true'`); opt into live automatic retries with `dry-run: 'false'` and `actions: write`.
 
 ## Usage
 
-### GitHub Action (shadow / dry-run)
-Pin to a commit SHA in a trusted `workflow_run` controller (see [.github/workflows/smart-retry-shadow.yml](.github/workflows/smart-retry-shadow.yml)):
+### GitHub Action (`workflow_run` controller)
+Pin to a commit SHA in a trusted `workflow_run` workflow (see [.github/workflows/smart-retry-shadow.yml](.github/workflows/smart-retry-shadow.yml)):
 
 ```yaml
-- uses: cdsap/smart-retry-action-starter@<pinned-sha>
-  with:
-    log-path: ${{ runner.temp }}/smart-retry/excerpt.log
-    model-path: models/model-v0.1.0.json
-    dry-run: 'true'
+permissions:
+  actions: read   # change to `actions: write` when enabling dry-run: 'false'
+  contents: read
+
+steps:
+  - uses: cdsap/smart-retry-action-starter@<pinned-sha>
+    with:
+      token: ${{ secrets.GITHUB_TOKEN }}
+      run-id: ${{ github.event.workflow_run.id }}
+      expected-attempt: ${{ github.event.workflow_run.run_attempt }}
+      workflow-name: ${{ github.event.workflow_run.name }}
+      head-repository: ${{ github.event.workflow_run.head_repository.full_name }}
+      allowed-workflows: CI
+      dry-run: 'true'   # set to 'false' to enable bounded automatic reruns
 ```
 
-Outputs: `decision` (`candidate` | `below_threshold` | `abstain`), `score`, and `retry-requested` (`false`).
+Outputs: `decision` (`retry` | `candidate` | `below_threshold` | `abstain` | `blocked`), `reason`, `retry-count`, `model-version`, `retry-requested`, and `score`.
 
 ### CLI
 ```bash

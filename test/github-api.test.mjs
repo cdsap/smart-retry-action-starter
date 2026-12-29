@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getJobLog,
   getWorkflowRun,
   listAttemptJobs,
   requestRerunFailedJobs,
@@ -346,4 +347,54 @@ test('requestRerunFailedJobs reconciles ambiguous POST failures without repeatin
     reason: 'reconciliation_fetch_failed',
   });
   assert.deepEqual(seq3, ['GET', 'POST', 'GET']);
+});
+
+test('getJobLog handles 200 direct, 302 redirect stripping auth, truncation, and errors', async () => {
+  const seenHeaders = [];
+  const redirectFetch = async (url, init) => {
+    seenHeaders.push({ url, headers: init?.headers });
+    if (url.startsWith('https://api.github.com/')) {
+      return {
+        ok: false,
+        status: 302,
+        json: async () => ({}),
+        headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://blobs.example.com/job.log' : null) },
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+      text: async () => '0123456789ABCDEF',
+    };
+  };
+
+  const log = await getJobLog(redirectFetch, 'ghp_secret', 'cdsap/ProjectGenerator', 42, 6);
+  assert.equal(log, 'ABCDEF');
+  assert.equal(seenHeaders.length, 2);
+  assert.ok(seenHeaders[0].headers.Authorization.includes('ghp_secret'));
+  assert.equal(seenHeaders[1].headers.Authorization, undefined);
+
+  const directFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({}),
+    text: async () => 'hello log',
+  });
+  assert.equal(await getJobLog(directFetch, 'ghp_secret', 'cdsap/ProjectGenerator', 42), 'hello log');
+
+  const badRedirect = async () => ({
+    ok: false,
+    status: 302,
+    json: async () => ({}),
+    headers: { get: () => 'http://insecure.example.com/log' },
+  });
+  await assert.rejects(() => getJobLog(badRedirect, 'ghp_secret', 'cdsap/ProjectGenerator', 42), /Invalid log redirect/);
+
+  const httpErr = async () => ({
+    ok: false,
+    status: 404,
+    json: async () => ({}),
+  });
+  await assert.rejects(() => getJobLog(httpErr, 'ghp_secret', 'cdsap/ProjectGenerator', 42), /HTTP 404/);
 });
