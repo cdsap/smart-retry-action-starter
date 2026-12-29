@@ -1,27 +1,40 @@
 # Smart Retry Action
 
-Classifies failed CI job logs as retryable (correlated public dependency HTTP 429) or non-retryable using TF-IDF and logistic regression—offline Python training, dependency-free TypeScript inference, no LLMs. Defaults to **dry-run shadow mode** (`dry-run: 'true'`); opt into live automatic retries with `dry-run: 'false'` and `actions: write`.
+Automatically detects and retries failed CI jobs caused by transient public dependency **HTTP 429 (`Too Many Requests`)** errors (Maven Central, Gradle Plugin Portal, etc.) using a bundled TF-IDF + logistic regression model (`models/model-v0.1.0.json`)—zero runtime dependencies, no LLMs. Permanent failures (compile, test, lint) are never retried.
 
 ## Usage
 
-### GitHub Action (`workflow_run` controller)
-Pin to a commit SHA in a trusted `workflow_run` workflow (see [.github/workflows/smart-retry-shadow.yml](.github/workflows/smart-retry-shadow.yml)):
+### GitHub Action (auto-retry HTTP 429 failures)
+Add `.github/workflows/smart-retry.yml` to your repository (uses the bundled `models/model-v0.1.0.json` and `dist/` out of the box—no build step needed):
 
 ```yaml
+name: Smart Retry
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
 permissions:
-  actions: read   # change to `actions: write` when enabling dry-run: 'false'
+  actions: write   # use `actions: read` if running with dry-run: 'true'
   contents: read
 
-steps:
-  - uses: cdsap/smart-retry-action-starter@<pinned-sha>
-    with:
-      token: ${{ secrets.GITHUB_TOKEN }}
-      run-id: ${{ github.event.workflow_run.id }}
-      expected-attempt: ${{ github.event.workflow_run.run_attempt }}
-      workflow-name: ${{ github.event.workflow_run.name }}
-      head-repository: ${{ github.event.workflow_run.head_repository.full_name }}
-      allowed-workflows: CI
-      dry-run: 'true'   # set to 'false' to enable bounded automatic reruns
+concurrency:
+  group: smart-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  smart-retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: cdsap/smart-retry-action-starter@<pinned-sha>
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          expected-attempt: ${{ github.event.workflow_run.run_attempt }}
+          allowed-workflows: CI
+          dry-run: 'false'   # omit or set 'true' for shadow / dry-run mode
 ```
 
 Outputs: `decision` (`retry` | `candidate` | `below_threshold` | `abstain` | `blocked`), `reason`, `retry-count`, `model-version`, `retry-requested`, and `score`.

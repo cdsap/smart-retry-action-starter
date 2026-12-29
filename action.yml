@@ -4,7 +4,7 @@ inputs:
   token:
     description: GitHub token with actions:read (dry-run) or actions:write (live retries)
     required: false
-    default: ''
+    default: ${{ github.token }}
   run-id:
     description: Triggering workflow_run ID to evaluate (omit to use single-log local mode via log-path)
     required: false
@@ -20,11 +20,11 @@ inputs:
   head-repository:
     description: Head repository of the triggering workflow_run (defaults to repository)
     required: false
-    default: ''
+    default: ${{ github.event.workflow_run.head_repository.full_name }}
   workflow-name:
     description: Name of the triggering workflow
     required: false
-    default: ''
+    default: ${{ github.event.workflow_run.name }}
   allowed-workflows:
     description: Comma-separated allowlisted workflow names (empty allows any non-controller workflow)
     required: false
