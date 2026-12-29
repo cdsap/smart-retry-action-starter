@@ -1,0 +1,133 @@
+{
+  "scripts": [
+    {
+      "name": "single_gradlew_test",
+      "script": "./gradlew :project-generator:test --tests \"io.github.cdsap.FooTest\"",
+      "eligible": true,
+      "reason": "eligible_gradle_command"
+    },
+    {
+      "name": "gradlew_with_env_and_continuation",
+      "script": "# comment\nGRADLE_OPTS=\"-Xmx2g\" ./gradlew \\\n  :app:assembleRelease \\\n  --no-scan\n",
+      "eligible": true,
+      "reason": "eligible_gradle_command"
+    },
+    {
+      "name": "compound_and_rejected",
+      "script": "./gradlew test && echo done",
+      "eligible": false,
+      "reason": "unsafe_shell_operator"
+    },
+    {
+      "name": "pipeline_rejected",
+      "script": "./gradlew test | tee out.log",
+      "eligible": false,
+      "reason": "unsafe_shell_operator"
+    },
+    {
+      "name": "redirect_rejected",
+      "script": "./gradlew test > out.log",
+      "eligible": false,
+      "reason": "unsafe_shell_operator"
+    },
+    {
+      "name": "command_substitution_rejected",
+      "script": "./gradlew test -Pver=$(date +%s)",
+      "eligible": false,
+      "reason": "command_substitution"
+    },
+    {
+      "name": "quoted_substitution_rejected",
+      "script": "./gradlew test -Pver=\"$(whoami)\"",
+      "eligible": false,
+      "reason": "command_substitution"
+    },
+    {
+      "name": "background_job_rejected",
+      "script": "./gradlew test &",
+      "eligible": false,
+      "reason": "unsafe_shell_operator"
+    },
+    {
+      "name": "multi_command_script_rejected",
+      "script": "./gradlew clean\n./gradlew test",
+      "eligible": false,
+      "reason": "multi_command_script"
+    },
+    {
+      "name": "nested_shell_script_rejected",
+      "script": "./scripts/check_generated_xdl.sh",
+      "eligible": false,
+      "reason": "non_gradle_command"
+    },
+    {
+      "name": "publish_task_rejected",
+      "script": "./gradlew publishToMavenCentral",
+      "eligible": false,
+      "reason": "unsafe_gradle_task"
+    },
+    {
+      "name": "deploy_task_rejected",
+      "script": "./gradlew :app:deploy",
+      "eligible": false,
+      "reason": "unsafe_gradle_task"
+    },
+    {
+      "name": "unbalanced_quotes_rejected",
+      "script": "./gradlew test --tests \"Foo",
+      "eligible": false,
+      "reason": "unbalanced_quotes"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "maven_central_429",
+      "output": "FAILURE: Build failed with an exception.\n* What went wrong:\nCould not resolve org.jetbrains.kotlin:kotlin-stdlib:2.5.0.\nCould not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.pom'.\nReceived status code 429 from server: Too Many Requests\n",
+      "correlated429": true,
+      "mixedFailure": false,
+      "reason": "correlated_gradle_http_429"
+    },
+    {
+      "name": "unrelated_429_without_dep_failure",
+      "output": "FAILURE: Build failed with an exception.\nSome custom app logged HTTP 429 from https://repo.maven.apache.org/maven2/foo\n",
+      "correlated429": false,
+      "mixedFailure": false,
+      "reason": "uncorrelated_429"
+    },
+    {
+      "name": "unapproved_host_429",
+      "output": "FAILURE: Build failed with an exception.\nCould not GET 'https://internal.example.com/api/v1/data'.\nReceived status code 429 from server: Too Many Requests\n",
+      "correlated429": false,
+      "mixedFailure": false,
+      "reason": "unapproved_host"
+    },
+    {
+      "name": "mixed_429_and_compile_error",
+      "output": "e: file:///src/Main.kt:12:5 Unresolved reference: foo\nFAILURE: Build failed with an exception.\nCould not GET 'https://repo.maven.apache.org/maven2/org/foo/bar/1.0/bar-1.0.pom'.\nReceived status code 429 from server: Too Many Requests\n",
+      "correlated429": false,
+      "mixedFailure": true,
+      "reason": "mixed_failure"
+    },
+    {
+      "name": "mixed_429_and_test_failure",
+      "output": "AssertionError: expected 1 but was 2\nFAILURE: Build failed with an exception.\nCould not GET 'https://plugins.gradle.org/m2/org/foo/1.0/foo-1.0.pom'.\nReceived status code 429 from server: Too Many Requests\n",
+      "correlated429": false,
+      "mixedFailure": true,
+      "reason": "mixed_failure"
+    },
+    {
+      "name": "http_403_permanent",
+      "output": "FAILURE: Build failed with an exception.\nCould not GET 'https://repo.maven.apache.org/maven2/org/foo/1.0/foo-1.0.pom'.\nReceived status code 403 from server: Forbidden\n",
+      "correlated429": false,
+      "mixedFailure": false,
+      "reason": "permanent_failure"
+    },
+    {
+      "name": "incidental_429_before_unrelated_failure",
+      "output": "WARN: earlier step saw HTTP 429 from cache\nFAILURE: Build failed with an exception.\n* What went wrong:\nTask :app:check failed with unknown error\n",
+      "correlated429": false,
+      "mixedFailure": false,
+      "reason": "incidental_429"
+    }
+  ]
+}

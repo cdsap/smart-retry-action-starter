@@ -23,3 +23,34 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r training/requirements.txt
       - run: python training/check_coverage.py
+  custom-shell-integration:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: retry429 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pre-install explicit bash step (S01)
+        shell: bash
+        run: echo "pre-install explicit bash works"
+      - name: Install non-mutating retry429 shell (S02)
+        uses: ./
+        with:
+          mode: install-shell
+          max-retries: '2'
+          job-max-retries: '4'
+          initial-delay-seconds: '0'
+          jitter-ratio: '0'
+          dry-run: 'false'
+          allowed-test-hosts: '127.0.0.1'
+      - name: Verify job-level defaults.run.shell passthrough for non-Gradle step (S01/S03)
+        run: echo "non-gradle step passed through retry429 shell cleanly"
+      - name: Verify S06 local Maven HTTP 429 retry under defaults.run.shell
+        shell: bash
+        run: node --test test/shell-integration.test.mjs
+      - name: Verify zero repository or gradlew mutation
+        shell: bash
+        run: test -z "$(git status --porcelain)"

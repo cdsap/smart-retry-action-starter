@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { runWithSmartRetry } from '../dist/command-runner.js';
 import { evaluateAndAct } from '../dist/controller.js';
 import { classify } from '../dist/inference.js';
+import { installRetry429Shell } from './install-shell.mjs';
 
 const SHIM_MARKER = '# smart-retry-gradlew-shim';
 
@@ -153,6 +154,42 @@ async function emitOutputs(result) {
 export async function run(fetchFn = fetch, execFn = spawnShellCommand, sleepFn = undefined) {
   const modelPathInput = process.env.MODEL_PATH?.trim() || path.join(ACTION_ROOT, 'models/model-v0.1.0.json');
   const model = JSON.parse(await readBounded(modelPathInput, 250_000));
+  const actionMode = (process.env.ACTION_MODE || '').trim().toLowerCase();
+
+  if (actionMode === 'install-shell') {
+    const allowedTestHosts = (process.env.ALLOWED_TEST_HOSTS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const installed = await installRetry429Shell({
+      modelPath: modelPathInput,
+      maxRetries: parseOptionalNumber(process.env.MAX_RETRIES),
+      jobMaxRetries: parseOptionalNumber(process.env.JOB_MAX_RETRIES) ?? null,
+      confidenceThreshold: parseOptionalNumber(process.env.CONFIDENCE_THRESHOLD) ?? model.threshold,
+      initialDelaySeconds: parseOptionalNumber(process.env.INITIAL_DELAY_SECONDS),
+      backoffMultiplier: parseOptionalNumber(process.env.BACKOFF_MULTIPLIER),
+      maxDelaySeconds: parseOptionalNumber(process.env.MAX_DELAY_SECONDS),
+      jitterRatio: parseOptionalNumber(process.env.JITTER_RATIO),
+      dryRun: parseBool(process.env.DRY_RUN, false),
+      allowedTestHosts,
+    });
+    const result = {
+      mode: installed.config.dryRun ? 'shadow' : 'live',
+      decision: 'installed',
+      reason: 'retry429 shell installed',
+      retryCount: 0,
+      modelVersion: model.model_version,
+      retryRequested: false,
+      score: null,
+      binDir: installed.binDir,
+      binPath: installed.binPath,
+      configPath: installed.configPath,
+    };
+    await emitOutputs(result);
+    console.log(JSON.stringify(result));
+    return result;
+  }
+
   const command = process.env.COMMAND?.trim();
 
   if (command) {
