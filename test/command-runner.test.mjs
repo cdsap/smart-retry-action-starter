@@ -170,11 +170,16 @@ test('installGradlewShim wraps ./gradlew transparently and retries HTTP 429 end-
   try {
     const gradlewPath = path.join(dir, 'gradlew');
     const counterPath = path.join(dir, 'attempts.txt');
-    // Fake gradlew: fails with Maven 429 on attempt 1, succeeds on attempt 2, echoes args
+    fs.mkdirSync(path.join(dir, 'gradle/wrapper'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'gradle/wrapper/gradle-wrapper.jar'), 'jar');
+    // Fake gradlew: verifies APP_HOME ($(dirname "$0")) has gradle/wrapper/gradle-wrapper.jar,
+    // fails with Maven 429 on attempt 1, succeeds on attempt 2, echoes args
     fs.writeFileSync(
       gradlewPath,
       [
         '#!/usr/bin/env bash',
+        'APP_HOME="$(cd "$(dirname "$0")" && pwd)"',
+        'test -f "$APP_HOME/gradle/wrapper/gradle-wrapper.jar"',
         `COUNT_FILE="${counterPath}"`,
         'N=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)',
         'N=$((N + 1))',
